@@ -15,6 +15,7 @@ canvas{display:block}
 </head>
 <body>
 <div id="hud"></div>
+<button id="snd" style="position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:5;font-size:16px;padding:10px 14px;border:0;border-radius:10px;background:#000a;color:#fff">🔊 Звук</button>
 <div id="msg"><h1>Саенко убегает от Марка 2</h1><p>Перепрыгивай водку и пройди Тимирязевку, Воздвиженку и Уссурийск.<br>Пробел или тап — начать и прыгать.</p></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -122,6 +123,42 @@ function bottle(){
   g.scale.setScalar(.85+Math.random()*.25); S.add(g); return g;
 }
 
+// сигареты
+let cigs=[], count=0, levelStart=0;
+function cig(x,h){
+  const g=new THREE.Group(), tilt=new THREE.Group(); g.add(tilt); tilt.rotation.z=Math.PI/4;
+  cyl(tilt,.11,.11,.65,0xffffff,0,.1,0); cyl(tilt,.115,.115,.3,0xd98e32,0,-.37,0);
+  add(tilt,new THREE.SphereGeometry(.11,10,8),new THREE.MeshBasicMaterial({color:0xff5522}),0,.43,0);
+  g.position.set(x,h,0); S.add(g); cigs.push(g);
+}
+// звук и музыка
+let ac=null, muted=false, note=0;
+function beep(f,d,type='square',vol=.08,when=0,to){
+  if(!ac||muted) return;
+  const o=ac.createOscillator(), g=ac.createGain(), at=ac.currentTime+when;
+  o.type=type; o.frequency.setValueAtTime(f,at);
+  if(to) o.frequency.exponentialRampToValueAtTime(to,at+d);
+  g.gain.setValueAtTime(vol,at); g.gain.exponentialRampToValueAtTime(.001,at+d);
+  o.connect(g); g.connect(ac.destination); o.start(at); o.stop(at+d);
+}
+function audio(){
+  const A=window.AudioContext||window.webkitAudioContext;
+  if(!ac && A) ac=new A();
+  if(ac && ac.state==='suspended') ac.resume();
+}
+const MEL=[330,0,392,440,0,392,330,294,330,0,440,494,523,494,440,392], BASS=[110,110,87,98];
+setInterval(()=>{
+  if(mode!=='run') return;
+  const m=MEL[note%16];
+  if(m) beep(m,.16,'square',.035);
+  if(note%2===0) beep(BASS[Math.floor(note/8)%4],.2,'triangle',.12);
+  note++;
+},180);
+const snd=document.getElementById('snd');
+snd.addEventListener('pointerdown',e=>{
+  e.stopPropagation(); muted=!muted; audio(); snd.textContent=muted?'🔇 Без звука':'🔊 Звук';
+});
+
 // Воздвиженка
 const village=new THREE.Group(); S.add(village);
 [[0,2.2,0xd8c9a8],[3.5,2.8,0xcfd8c9],[7,2,0xe0d6b8]].forEach(([x,h,c])=>{
@@ -145,20 +182,24 @@ try{best=+localStorage.getItem('saenko3d_best')||0}catch(e){}
 const msg=document.getElementById('msg'), hud=document.getElementById('hud');
 function reset(){
   items.forEach(b=>S.remove(b)); items=[];
+  cigs.forEach(c=>S.remove(c)); cigs=[]; count=levelStart; note=0;
   mode='run'; dist=0; y=0; vy=0; speed=LV[level].speed; next=12; carX=-7; msg.style.display='none';
 }
 function end(won){
-  mode=won?'won':'lost'; overAt=performance.now();
+  mode=won?'won':'lost';
+  if(won){ levelStart=count; [523,659,784,1047].forEach((f,i)=>beep(f,.25,'square',.08,i*.14)); }
+  else beep(300,.6,'sawtooth',.15,0,50); overAt=performance.now();
   const done=LV.slice(0,level).reduce((a,l)=>a+l.goal,0);
   best=Math.max(best,Math.floor(done+dist));
   try{localStorage.setItem('saenko3d_best',best)}catch(e){}
-  msg.innerHTML=`<h1>${won?(level===LV.length-1?'Саенко спасся! 🏆':'Добежал: '+LV[level].name):'Марк 2 догнал! 🚗💨'}</h1><p>${Math.floor(dist)} м из ${GOAL}<br>${won?(level===LV.length-1?'Тап — сначала':'Тап — следующий уровень: '+LV[level+1].name):'Тап — ещё раз'}</p>`;
+  msg.innerHTML=`<h1>${won?(level===LV.length-1?'Саенко спасся! 🏆':'Добежал: '+LV[level].name):'Марк 2 догнал! 🚗💨'}</h1><p>${Math.floor(dist)} м из ${GOAL}<br>Сигарет: ${count}<br>${won?(level===LV.length-1?'Тап — сначала':'Тап — следующий уровень: '+LV[level+1].name):'Тап — ещё раз'}</p>`;
   msg.style.display='flex';
 }
 function jump(){
-  if(mode==='run'){ if(y===0) vy=JUMP; }
+  audio();
+  if(mode==='run'){ if(y===0){ vy=JUMP; beep(250,.18,'square',.07,0,600); } }
   else if(performance.now()-overAt>700){
-    if(mode==='won') setLevel((level+1)%LV.length);
+    if(mode==='won'){ if(level===LV.length-1) levelStart=0; setLevel((level+1)%LV.length); }
     reset();
   }
 }
@@ -175,11 +216,19 @@ function frame(now){
     vy-=G*dt; y+=vy*dt; if(y<=0){y=0;vy=0;}
     scroll.forEach(o=>{o.position.x-=step; if(o.position.x<-40)o.position.x+=80;});
     next-=step;
-    if(next<=0 && GOAL-dist>25){ const b=bottle(); b.position.x=22; items.push(b); next=speed*(.95+Math.random()*.8); }
+    if(next<=0 && GOAL-dist>25){ const b=bottle(); b.position.x=22; items.push(b); next=speed*(.95+Math.random()*.8);
+      cig(22,3.2); cig(22+next/2,1.2); }
     for(const b of items){
       b.position.x-=step;
       if(Math.abs(b.position.x)<.5 && y<1.15*b.scale.y){ end(false); break; }
     }
+    cigs=cigs.filter(c=>{
+      c.position.x-=step; c.rotation.y+=dt*4;
+      const got=Math.abs(c.position.x)<.6 && c.position.y>y && c.position.y<y+2.5;
+      if(got){ count++; beep(988,.08); beep(1319,.15,'square',.08,.08); }
+      if(got||c.position.x<-30){ S.remove(c); return false; }
+      return true;
+    });
     items=items.filter(b=>{ if(b.position.x>-30)return true; S.remove(b); return false; });
     carX+=(-7+2*Math.min(1,dist/GOAL)-carX)*dt*2;
     if(mode==='run' && dist>=GOAL) end(true);
@@ -192,7 +241,7 @@ function frame(now){
   hero.position.y=y; hero.rotation.z=mode==='lost'?-.5:0;
   car.position.set(carX,Math.sin(now/60)*.02,0);
   village.position.x=GOAL-dist+2; village.visible=GOAL-dist<45;
-  hud.textContent=`Уровень ${level+1}: ${LV[level].name} · осталось: ${Math.max(0,Math.ceil(GOAL-dist))} м · рекорд: ${best} м`;
+  hud.textContent=`🚬 ${count} · Уровень ${level+1}: ${LV[level].name} · осталось: ${Math.max(0,Math.ceil(GOAL-dist))} м · рекорд: ${best} м`;
   R.render(S,cam); requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
