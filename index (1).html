@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Саенко убегает от Марка 2 — три уровня</title>
+<meta name="claude:search" content="3D-игра раннер: Саенко убегает от Марка 2 и перепрыгивает бутылки водки. Три уровня: Тимирязевка, Воздвиженка и Уссурийск.">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#141d33;color:#fff;font-family:system-ui,sans-serif;user-select:none;touch-action:none}
+canvas{display:block}
+#hud{position:fixed;left:12px;top:calc(12px + env(safe-area-inset-top,0px));background:#0009;padding:8px 14px;border-radius:10px;font-weight:700}
+#msg{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;background:#0007;padding:20px;pointer-events:none}
+#msg h1{font-size:clamp(24px,6vw,44px);margin:0 0 10px}
+</style>
+</head>
+<body>
+<div id="hud"></div>
+<button id="snd" style="position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:5;font-size:16px;padding:10px 14px;border:0;border-radius:10px;background:#000a;color:#fff">🔊 Звук</button>
+<div id="msg"><h1>Саенко убегает от Марка 2</h1><p>Перепрыгивай водку и пройди Тимирязевку, Воздвиженку и Уссурийск.<br>Пробел или тап — начать и прыгать.</p></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const G=35, JUMP=12;
+const LV=[
+ {name:'ТИМИРЯЗЕВКА',goal:200,speed:8,sky:0x6fa8dc,ground:0x4f7a3a,city:false},
+ {name:'ВОЗДВИЖЕНКА',goal:300,speed:9,sky:0x141d33,ground:0x1d2a22,city:false},
+ {name:'УССУРИЙСК',goal:400,speed:10,sky:0x3b2448,ground:0x3a3d44,city:true}
+];
+let level=0, GOAL=LV[0].goal;
+const R=new THREE.WebGLRenderer({antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2)); R.shadowMap.enabled=true;
+document.body.appendChild(R.domElement);
+const S=new THREE.Scene(); S.background=new THREE.Color(0x141d33); S.fog=new THREE.Fog(0x141d33,28,65);
+const cam=new THREE.PerspectiveCamera(50,1,.1,200);
+function resize(){
+  R.setSize(innerWidth,innerHeight); cam.aspect=innerWidth/innerHeight; cam.updateProjectionMatrix();
+  const k=Math.max(1,1.5/cam.aspect);
+  cam.position.set(1*k,5*k,14*k); cam.lookAt(-1,1,0);
+  S.fog.near=28*k; S.fog.far=65*k;
+}
+addEventListener('resize',resize); resize();
+S.add(new THREE.HemisphereLight(0xbcd0ff,0x303030,.85));
+const sun=new THREE.DirectionalLight(0xffeedd,.8); sun.position.set(5,12,8); sun.castShadow=true;
+Object.assign(sun.shadow.camera,{left:-20,right:20,top:12,bottom:-12}); S.add(sun);
+
+const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.6});
+function add(parent,geo,c,x=0,y=0,z=0){
+  const m=new THREE.Mesh(geo,c.isMaterial?c:mat(c)); m.position.set(x,y,z); m.castShadow=true; parent.add(m); return m;
+}
+const box=(p,w,h,d,c,x,y,z)=>add(p,new THREE.BoxGeometry(w,h,d),c,x,y,z);
+const cyl=(p,a,b,h,c,x,y,z)=>add(p,new THREE.CylinderGeometry(a,b,h,20),c,x,y,z);
+function label(text,w,h,bg,fg){
+  const c=document.createElement('canvas'); c.width=512; c.height=Math.round(512*h/w);
+  const g=c.getContext('2d'); g.fillStyle=bg; g.fillRect(0,0,c.width,c.height);
+  let f=c.height*.7; g.font=`bold ${f}px sans-serif`;
+  f*=Math.min(1,480/g.measureText(text).width); g.font=`bold ${f}px sans-serif`;
+  g.fillStyle=fg; g.textAlign='center'; g.textBaseline='middle'; g.fillText(text,256,c.height/2);
+  return new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c)}));
+}
+
+// дорога
+box(S,120,.2,6,0x2b2f3a,0,-.1,0).receiveShadow=true;
+const land=box(S,120,.1,30,0x1d2a22,0,-.18,0); land.receiveShadow=true;
+const trees=[], blocks=[];
+const scroll=[];
+function loopObj(o,x){o.position.x=x; S.add(o); scroll.push(o); return o;}
+for(let i=0;i<20;i++) box(loopObj(new THREE.Group(),-40+i*4),1.6,.02,.15,0xdddddd,0,.02,1.6);
+for(let i=0;i<10;i++){
+  const t=loopObj(new THREE.Group(),-40+i*8); t.position.z=-5;
+  const tr=new THREE.Group(), bl=new THREE.Group(); t.add(tr,bl); trees.push(tr); blocks.push(bl);
+  cyl(tr,.2,.25,1.2,0x5a3d22,0,.6,0); add(tr,new THREE.ConeGeometry(1.2,2.8,10),0x2f6b45,0,2.4,0);
+  const h=3+(i*7%4); box(bl,3,h,2,[0x9aa3b5,0xb59a8a,0x8fa89a][i%3],0,h/2,-1);
+  for(let wy=1;wy<h-.4;wy+=1) [-.8,0,.8].forEach(wx=>box(bl,.4,.5,.05,new THREE.MeshBasicMaterial({color:0xffe9a8}),wx,wy,.03));
+  cyl(t,.07,.07,3.5,0x777777,4,1.75,1);
+  add(t,new THREE.SphereGeometry(.25),new THREE.MeshBasicMaterial({color:0xffd77a}),4,3.6,1);
+}
+
+// Саенко
+const hero=new THREE.Group(); S.add(hero);
+box(hero,.6,.85,.75,0x22242b,0,1.25,0);
+box(hero,.02,.7,.05,0x8b93a1,.31,1.25,0);
+add(hero,new THREE.SphereGeometry(.34,24,18),0xd9b89c,0,2,0);
+add(hero,new THREE.SphereGeometry(.36,24,12,0,Math.PI*2,0,Math.PI*.4),0x2a211b,-.02,2.02,0);
+[-.12,.12].forEach(z=>add(hero,new THREE.SphereGeometry(.045),0x111111,.31,2.03,z));
+box(hero,.03,.04,.18,0x7a4b3a,.32,1.86,0);
+function limb(y,z,w,len,c,foot){
+  const p=new THREE.Group(); p.position.set(0,y,z); hero.add(p);
+  box(p,w,len,w,c,0,-len/2,0); box(p,foot?.4:w,.16,w,foot||0xd9b89c,foot?.08:0,-len,0); return p;
+}
+const legs=[-.2,.2].map(z=>limb(.85,z,.26,.77,0x34405a,0xeeeeee));
+const arms=[-.5,.5].map(z=>limb(1.6,z,.2,.7,0x22242b));
+
+// Марк 2
+const car=new THREE.Group(); S.add(car);
+const white=new THREE.MeshStandardMaterial({color:0xf2f2f2,metalness:.35,roughness:.3});
+function side(pts,d,c){
+  const s=new THREE.Shape(); pts.forEach((p,i)=>i?s.lineTo(...p):s.moveTo(...p));
+  return add(car,new THREE.ExtrudeGeometry(s,{depth:d,bevelEnabled:true,bevelSize:.08,bevelThickness:.08,bevelSegments:3}),c,0,0,-d/2);
+}
+side([[-2.3,.4],[2.3,.4],[2.35,.85],[2.1,1.05],[.9,1.15],[-1.4,1.15],[-2.3,1.05]],2,white);
+side([[-1.5,1.15],[1,1.15],[.35,1.85],[-.9,1.85]],1.7,white);
+side([[-1.3,1.25],[-.3,1.25],[-.3,1.73],[-.9,1.73]],1.9,0x1b2733);
+side([[-.18,1.25],[.75,1.25],[.3,1.73],[-.18,1.73]],1.9,0x1b2733);
+const wheels=[];
+[-1.45,1.45].forEach(x=>[-1.05,1.05].forEach(z=>{
+  const w=new THREE.Group(); w.position.set(x,.45,z); car.add(w); wheels.push(w);
+  cyl(w,.45,.45,.3,0x111111,0,0,0).rotation.x=Math.PI/2;
+  cyl(w,.25,.25,.32,0xbbbbbb,0,0,0).rotation.x=Math.PI/2;
+  box(w,.4,.07,.34,0x555555,0,0,0);
+}));
+[-.65,.65].forEach(z=>{
+  box(car,.12,.18,.45,new THREE.MeshBasicMaterial({color:0xfff3a0}),2.4,.82,z);
+  box(car,.12,.18,.45,new THREE.MeshBasicMaterial({color:0xd32f2f}),-2.4,.85,z);
+});
+const plate=label('МАРК 2',1,.3,'#fff','#111'); plate.position.set(.1,.75,1.09); car.add(plate);
+
+// водка
+const glass=new THREE.MeshStandardMaterial({color:0xcfefff,transparent:true,opacity:.7,roughness:.1,metalness:.2});
+function bottle(){
+  const g=new THREE.Group();
+  cyl(g,.27,.27,.75,glass,0,.38,0); cyl(g,.1,.27,.2,glass,0,.85,0);
+  cyl(g,.1,.1,.25,glass,0,1.07,0); cyl(g,.12,.12,.1,0xc62828,0,1.23,0);
+  const l=label('ВОДКА',.46,.28,'#fff','#c62828'); l.position.set(0,.42,.28); g.add(l);
+  g.scale.setScalar(.85+Math.random()*.25); S.add(g); return g;
+}
+
+// сигареты
+let cigs=[], count=0, levelStart=0;
+function cig(x,h){
+  const g=new THREE.Group(), tilt=new THREE.Group(); g.add(tilt); tilt.rotation.z=Math.PI/4;
+  cyl(tilt,.11,.11,.65,0xffffff,0,.1,0); cyl(tilt,.115,.115,.3,0xd98e32,0,-.37,0);
+  add(tilt,new THREE.SphereGeometry(.11,10,8),new THREE.MeshBasicMaterial({color:0xff5522}),0,.43,0);
+  g.position.set(x,h,0); S.add(g); cigs.push(g);
+}
+// звук и музыка
+let ac=null, muted=false, note=0;
+function beep(f,d,type='square',vol=.08,when=0,to){
+  if(!ac||muted) return;
+  const o=ac.createOscillator(), g=ac.createGain(), at=ac.currentTime+when;
+  o.type=type; o.frequency.setValueAtTime(f,at);
+  if(to) o.frequency.exponentialRampToValueAtTime(to,at+d);
+  g.gain.setValueAtTime(vol,at); g.gain.exponentialRampToValueAtTime(.001,at+d);
+  o.connect(g); g.connect(ac.destination); o.start(at); o.stop(at+d);
+}
+function audio(){
+  const A=window.AudioContext||window.webkitAudioContext;
+  if(!ac && A) ac=new A();
+  if(ac && ac.state==='suspended') ac.resume();
+}
+const MEL=[330,0,392,440,0,392,330,294,330,0,440,494,523,494,440,392], BASS=[110,110,87,98];
+setInterval(()=>{
+  if(mode!=='run') return;
+  const m=MEL[note%16];
+  if(m) beep(m,.16,'square',.035);
+  if(note%2===0) beep(BASS[Math.floor(note/8)%4],.2,'triangle',.12);
+  note++;
+},180);
+const snd=document.getElementById('snd');
+snd.addEventListener('pointerdown',e=>{
+  e.stopPropagation(); muted=!muted; audio(); snd.textContent=muted?'🔇 Без звука':'🔊 Звук';
+});
+
+// Воздвиженка
+const village=new THREE.Group(); S.add(village);
+[[0,2.2,0xd8c9a8],[3.5,2.8,0xcfd8c9],[7,2,0xe0d6b8]].forEach(([x,h,c])=>{
+  box(village,2.4,h,2,c,x+2,h/2,-4);
+  add(village,new THREE.ConeGeometry(1.9,1.2,4),0x8b4a3a,x+2,h+.6,-4).rotation.y=Math.PI/4;
+  box(village,.5,.5,.05,new THREE.MeshBasicMaterial({color:0xffe9a8}),x+2,h*.55,-2.98);
+});
+let sign;
+function setLevel(n){
+  level=n; const L=LV[n]; GOAL=L.goal;
+  S.background.setHex(L.sky); S.fog.color.setHex(L.sky); land.material.color.setHex(L.ground);
+  trees.forEach(o=>o.visible=!L.city); blocks.forEach(o=>o.visible=L.city);
+  if(sign) village.remove(sign);
+  sign=label(L.name,5,.9,'#fff','#111'); sign.position.set(0,3.8,-2.5); village.add(sign);
+}
+setLevel(0);
+[-2.4,2.4].forEach(x=>cyl(village,.1,.1,3.6,0xe8843c,x,1.8,-2.5));
+
+let mode='start',dist,y,vy,speed,t=0,next,items=[],carX=-7,best=0,overAt=0;
+try{best=+localStorage.getItem('saenko3d_best')||0}catch(e){}
+const msg=document.getElementById('msg'), hud=document.getElementById('hud');
+function reset(){
+  items.forEach(b=>S.remove(b)); items=[];
+  cigs.forEach(c=>S.remove(c)); cigs=[]; count=levelStart; note=0;
+  mode='run'; dist=0; y=0; vy=0; speed=LV[level].speed; next=12; carX=-7; msg.style.display='none';
+}
+function end(won){
+  mode=won?'won':'lost';
+  if(won){ levelStart=count; [523,659,784,1047].forEach((f,i)=>beep(f,.25,'square',.08,i*.14)); }
+  else beep(300,.6,'sawtooth',.15,0,50); overAt=performance.now();
+  const done=LV.slice(0,level).reduce((a,l)=>a+l.goal,0);
+  best=Math.max(best,Math.floor(done+dist));
+  try{localStorage.setItem('saenko3d_best',best)}catch(e){}
+  msg.innerHTML=`<h1>${won?(level===LV.length-1?'Саенко спасся! 🏆':'Добежал: '+LV[level].name):'Марк 2 догнал! 🚗💨'}</h1><p>${Math.floor(dist)} м из ${GOAL}<br>Сигарет: ${count}<br>${won?(level===LV.length-1?'Тап — сначала':'Тап — следующий уровень: '+LV[level+1].name):'Тап — ещё раз'}</p>`;
+  msg.style.display='flex';
+}
+function jump(){
+  audio();
+  if(mode==='run'){ if(y===0){ vy=JUMP; beep(250,.18,'square',.07,0,600); } }
+  else if(performance.now()-overAt>700){
+    if(mode==='won'){ if(level===LV.length-1) levelStart=0; setLevel((level+1)%LV.length); }
+    reset();
+  }
+}
+addEventListener('keydown',e=>{if(e.code==='Space'||e.code==='ArrowUp'){e.preventDefault(); if(!e.repeat) jump();}});
+addEventListener('pointerdown',jump);
+dist=0; y=0; vy=0; speed=9; village.visible=false;
+
+let last=performance.now();
+function frame(now){
+  const dt=Math.min(.04,(now-last)/1000); last=now;
+  if(mode==='run'){
+    t+=dt; speed=LV[level].speed+5*Math.min(1,dist/GOAL);
+    const step=speed*dt; dist+=step;
+    vy-=G*dt; y+=vy*dt; if(y<=0){y=0;vy=0;}
+    scroll.forEach(o=>{o.position.x-=step; if(o.position.x<-40)o.position.x+=80;});
+    next-=step;
+    if(next<=0 && GOAL-dist>25){ const b=bottle(); b.position.x=22; items.push(b); next=speed*(.95+Math.random()*.8);
+      cig(22,3.2); cig(22+next/2,1.2); }
+    for(const b of items){
+      b.position.x-=step;
+      if(Math.abs(b.position.x)<.5 && y<1.15*b.scale.y){ end(false); break; }
+    }
+    cigs=cigs.filter(c=>{
+      c.position.x-=step; c.rotation.y+=dt*4;
+      const got=Math.abs(c.position.x)<.6 && c.position.y>y && c.position.y<y+2.5;
+      if(got){ count++; beep(988,.08); beep(1319,.15,'square',.08,.08); }
+      if(got||c.position.x<-30){ S.remove(c); return false; }
+      return true;
+    });
+    items=items.filter(b=>{ if(b.position.x>-30)return true; S.remove(b); return false; });
+    carX+=(-7+2*Math.min(1,dist/GOAL)-carX)*dt*2;
+    if(mode==='run' && dist>=GOAL) end(true);
+    wheels.forEach(w=>w.rotation.z-=step/.45);
+    const swing=y>0?.8:Math.sin(t*14)*.9;
+    legs[0].rotation.z=swing; legs[1].rotation.z=-swing;
+    arms[0].rotation.z=-swing; arms[1].rotation.z=swing;
+  }
+  if(mode==='lost') carX+=(-2.7-carX)*dt*6;
+  hero.position.y=y; hero.rotation.z=mode==='lost'?-.5:0;
+  car.position.set(carX,Math.sin(now/60)*.02,0);
+  village.position.x=GOAL-dist+2; village.visible=GOAL-dist<45;
+  hud.textContent=`🚬 ${count} · Уровень ${level+1}: ${LV[level].name} · осталось: ${Math.max(0,Math.ceil(GOAL-dist))} м · рекорд: ${best} м`;
+  R.render(S,cam); requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
